@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Regression Detection — catching prompt changes before users do</title>
+<meta name="description" content="A CI/CD pipeline that tests LLM features against a golden dataset on every prompt change, diffs against a pinned baseline, and blocks the merge when quality drops.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a0c10;
+  --surface:#101319;
+  --surface-2:#151922;
+  --line:#1f242e;
+  --line-soft:#181c25;
+  --ink:#e9ebef;          /* 16.4:1 on --bg */
+  --ink-2:#a2a9b6;        /*  8.3:1 */
+  --ink-3:#7c8593;        /*  5.2:1 — small labels still clear AA */
+  --accent:#4ba37c;       /*  6.4:1 */
+  --accent-dim:#2d5f49;
+  --warn:#b8873f;         /*  5.8:1 on --surface */
+  --fail:#cb655c;         /*  4.9:1 on --surface */
+  --r:18px;
+  --ease:cubic-bezier(0.16,1,0.3,1);
+  --sans:"Geist",ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:16px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+h1,h2,h3,h4{margin:0;letter-spacing:-.025em;line-height:1.05;font-weight:600}
+p{margin:0}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+
+/* film grain — fixed layer only, never on a scrolling container */
+body::after{
+  content:"";position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.16;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+
+.wrap{max-width:1400px;margin:0 auto;padding:0 24px}
+/* Grid items default to min-width:auto, so a wide child (a 560px table, a
+   pre-formatted terminal block) forces its whole column open instead of
+   scrolling inside its own container. This is the fix for that. */
+.hero>*,.split>*,.bento>*,.strip>*,.flow>*,.limits>*,.tests>*,.cause>*{min-width:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.eyebrow{
+  font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--ink-3);display:flex;align-items:center;gap:10px;
+}
+.eyebrow::before{content:"";width:22px;height:1px;background:var(--accent);flex:none}
+.muted{color:var(--ink-2)}
+.measure{max-width:62ch}
+
+/* ---------- nav ---------- */
+header{
+  position:sticky;top:0;z-index:40;
+  background:rgba(10,12,16,.72);backdrop-filter:blur(14px) saturate(160%);
+  border-bottom:1px solid var(--line-soft);
+}
+.nav{display:flex;align-items:center;justify-content:space-between;height:66px;gap:24px}
+.brand{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:500;text-decoration:none;min-height:44px}
+.brand svg{color:var(--accent)}
+.nav-links{display:none;gap:26px;font-size:13.5px}
+/* padding, not font-size, gives these a 44px hit area without visual bulk */
+.nav-links a{
+  color:var(--ink-2);text-decoration:none;transition:color .25s var(--ease);
+  display:inline-flex;align-items:center;min-height:44px;
+}
+.nav-links a:hover{color:var(--ink)}
+@media(min-width:900px){.nav-links{display:flex}}
+.ghost{
+  font-size:13px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;
+  text-decoration:none;color:var(--ink-2);white-space:nowrap;
+  transition:all .3s var(--ease);min-height:44px;display:inline-flex;align-items:center;
+}
+.ghost:hover{border-color:var(--accent-dim);color:var(--ink);background:var(--surface)}
+.ghost:active{transform:translateY(-1px)}
+
+/* ---------- hero: asymmetric, never centered ---------- */
+.hero{
+  min-height:100dvh;display:grid;align-items:center;
+  padding:80px 0 64px;
+  grid-template-columns:1fr;gap:56px;
+}
+@media(min-width:1000px){
+  .hero{grid-template-columns:1.15fr .85fr;gap:72px;padding:64px 0}
+}
+.hero h1{
+  font-size:clamp(2.05rem,4.4vw,3.3rem);font-weight:600;margin:26px 0 0;
+  letter-spacing:-.035em;
+}
+.hero h1 em{font-style:normal;color:var(--ink-3)}
+.hero-sub{margin-top:26px;font-size:17px;color:var(--ink-2);max-width:54ch}
+.hero-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:36px}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;
+  padding:12px 20px;border-radius:999px;font-size:14px;font-weight:500;
+  text-decoration:none;transition:all .3s var(--ease);border:1px solid transparent;
+}
+.btn-primary{background:var(--accent);color:#06120c}
+.btn-primary:hover{background:#59b98e}
+.btn-secondary{border-color:var(--line);color:var(--ink-2)}
+.btn-secondary:hover{border-color:var(--accent-dim);color:var(--ink)}
+.btn:active{transform:scale(.98)}
+
+/* terminal verdict */
+.term{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  box-shadow:0 32px 70px -30px rgba(0,0,0,.85);overflow:hidden;
+}
+.term-bar{
+  display:flex;align-items:center;gap:8px;padding:11px 15px;
+  border-bottom:1px solid var(--line-soft);background:var(--surface-2);
+}
+.dot{width:9px;height:9px;border-radius:50%;background:#252b36}
+.term-title{font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-left:6px}
+.term-body{padding:20px 18px;font-family:var(--mono);font-size:12.5px;line-height:1.85;overflow-x:auto}
+.term-body .l{display:block;white-space:pre;opacity:0;animation:type .4s var(--ease) forwards;animation-delay:calc(var(--i)*90ms + 300ms)}
+@keyframes type{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.c-dim{color:var(--ink-3)}
+.c-fail{color:var(--fail)}
+.c-warn{color:var(--warn)}
+.c-ok{color:var(--accent)}
+.caret{display:inline-block;width:7px;height:14px;background:var(--accent);vertical-align:-2px;animation:blink 1.15s steps(2,start) infinite}
+@keyframes blink{0%,50%{opacity:1}51%,100%{opacity:0}}
+
+/* ---------- stat strip: lines, not cards ---------- */
+.strip{
+  display:grid;grid-template-columns:repeat(2,1fr);
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+}
+@media(min-width:820px){.strip{grid-template-columns:repeat(4,1fr)}}
+.strip div{padding:26px 20px;border-right:1px solid var(--line-soft)}
+.strip div:last-child{border-right:0}
+@media(max-width:819px){
+  .strip div:nth-child(2n){border-right:0}
+  .strip div:nth-child(-n+2){border-bottom:1px solid var(--line-soft)}
+}
+.strip .n{font-family:var(--mono);font-size:clamp(1.6rem,3.4vw,2.15rem);letter-spacing:-.03em;font-weight:500}
+.strip .k{font-size:12px;color:var(--ink-3);margin-top:6px;letter-spacing:.02em}
+
+/* ---------- sections ---------- */
+section{padding:110px 0}
+@media(max-width:768px){section{padding:72px 0}}
+.sec-head{max-width:760px;margin-bottom:56px}
+.sec-head h2{font-size:clamp(1.75rem,3.6vw,2.6rem);margin-top:20px;letter-spacing:-.035em}
+.sec-head p{margin-top:20px;color:var(--ink-2);font-size:16.5px}
+
+/* asymmetric split */
+.split{display:grid;grid-template-columns:1fr;gap:44px;align-items:start}
+@media(min-width:1000px){.split{grid-template-columns:1fr 1.35fr;gap:80px}}
+.split-sticky{position:static}
+@media(min-width:1000px){.split-sticky{position:sticky;top:104px}}
+
+/* table */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th,td{padding:14px 18px;text-align:left;border-bottom:1px solid var(--line-soft)}
+tbody tr:last-child td{border-bottom:0}
+th{
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--ink-3);font-weight:500;background:var(--surface-2);
+}
+td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums}
+tbody tr{transition:background .25s var(--ease)}
+tbody tr:hover{background:var(--surface-2)}
+.row-flag td{background:rgba(192,86,78,.06)}
+.row-flag:hover td{background:rgba(192,86,78,.1)}
+
+.tag{
+  display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;
+  border:1px solid;
+}
+.t-ok{color:var(--accent);border-color:var(--accent-dim);background:rgba(75,163,124,.08)}
+.t-warn{color:var(--warn);border-color:#5c4523;background:rgba(184,135,63,.08)}
+.t-fail{color:var(--fail);border-color:#5e2c29;background:rgba(192,86,78,.08)}
+
+/* callout */
+.callout{
+  border-left:2px solid var(--accent);padding:4px 0 4px 26px;margin:44px 0 0;
+}
+.callout h4{font-size:15px;font-family:var(--mono);letter-spacing:.02em;color:var(--accent);font-weight:500}
+.callout p{margin-top:12px;color:var(--ink-2);max-width:62ch}
+
+/* bars */
+.bars{display:grid;gap:20px}
+.bar-row{display:grid;grid-template-columns:96px 1fr 64px;gap:16px;align-items:center;font-size:13.5px}
+.bar-track{height:7px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.bar-fill{
+  height:100%;border-radius:99px;background:var(--fail);
+  transform:scaleX(0);transform-origin:left;
+  transition:transform 1.05s var(--ease);transition-delay:calc(var(--i)*110ms);
+}
+.is-in .bar-fill{transform:scaleX(var(--w))}
+.bar-row .lbl{color:var(--ink-2);font-family:var(--mono);font-size:12px}
+.bar-row .val{text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--ink-3)}
+
+/* donut-free cause split */
+.cause{display:grid;grid-template-columns:1fr;gap:2px;margin-top:36px;border-radius:10px;overflow:hidden}
+@media(min-width:640px){.cause{grid-template-columns:18fr 4fr}}
+.cause div{padding:20px 22px;background:var(--surface-2)}
+.cause .big{font-family:var(--mono);font-size:1.9rem;letter-spacing:-.03em}
+.cause .lb{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+.cause .a{border-left:2px solid var(--warn)}
+.cause .b{border-left:2px solid var(--fail)}
+
+/* chart */
+.chart-card{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:26px 22px}
+.spark{width:100%;height:auto;display:block;overflow:visible}
+.spark .grid{stroke:var(--line-soft);stroke-width:1}
+.spark .floor{stroke:var(--warn);stroke-width:1.5;stroke-dasharray:5 4}
+.spark .line{
+  fill:none;stroke:var(--fail);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;
+  stroke-dasharray:1400;stroke-dashoffset:1400;
+  transition:stroke-dashoffset 1.9s var(--ease) .25s;
+}
+.is-in .spark .line{stroke-dashoffset:0}
+.spark .pt{fill:var(--fail);opacity:0;transition:opacity .4s var(--ease);transition-delay:calc(.5s + var(--i)*95ms)}
+.is-in .spark .pt{opacity:1}
+.spark text{font-family:var(--mono);font-size:10px;fill:var(--ink-3)}
+
+/* bento */
+.bento{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:760px){.bento{grid-template-columns:repeat(6,1fr)}}
+.tile{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:26px 24px;transition:border-color .35s var(--ease),transform .35s var(--ease);
+}
+.tile:hover{border-color:#2b323e;transform:translateY(-2px)}
+.tile h3{font-size:15px;display:flex;align-items:center;gap:9px}
+.tile h3 svg{color:var(--accent);flex:none}
+.tile p{margin-top:11px;font-size:13.5px;color:var(--ink-2);line-height:1.62}
+.tile .file{
+  margin-top:16px;font-family:var(--mono);font-size:11px;color:var(--ink-3);
+  padding-top:13px;border-top:1px solid var(--line-soft);display:flex;justify-content:space-between;gap:12px;
+}
+@media(min-width:760px){
+  .s6{grid-column:span 6}.s4{grid-column:span 4}.s3{grid-column:span 3}.s2{grid-column:span 2}
+}
+
+/* flow */
+.flow{display:grid;gap:0;border-top:1px solid var(--line)}
+.step{
+  display:grid;grid-template-columns:44px 1fr;gap:20px;
+  padding:22px 4px;border-bottom:1px solid var(--line-soft);
+  transition:background .3s var(--ease);
+}
+@media(min-width:900px){.step{grid-template-columns:44px 200px 1fr;gap:28px}}
+.step:hover{background:var(--surface)}
+.step .idx{font-family:var(--mono);font-size:12px;color:var(--ink-3);padding-top:2px}
+.step .nm{font-size:15px;font-weight:500}
+.step .ds{font-size:13.5px;color:var(--ink-2)}
+
+/* test list */
+.tests{display:grid;gap:11px}
+.test-row{display:grid;grid-template-columns:1fr 46px;gap:14px;align-items:center;font-size:13px}
+.test-row .tn{font-family:var(--mono);font-size:12px;color:var(--ink-2);position:relative;padding-right:12px}
+.test-row .tb{height:22px;background:var(--surface-2);border-radius:4px;position:relative;overflow:hidden}
+.test-row .tf{
+  position:absolute;inset:0;background:var(--accent-dim);border-radius:4px;
+  transform:scaleX(0);transform-origin:left;
+  transition:transform .9s var(--ease);transition-delay:calc(var(--i)*70ms);
+}
+.is-in .tf{transform:scaleX(var(--w))}
+.test-row .tc{text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--ink-3)}
+
+/* limitations */
+.limits{display:grid;grid-template-columns:1fr;gap:0;border-top:1px solid var(--line)}
+@media(min-width:860px){.limits{grid-template-columns:1fr 1fr}}
+.limit{padding:26px 0;border-bottom:1px solid var(--line-soft)}
+@media(min-width:860px){
+  .limit{padding:26px 34px 26px 0}
+  .limit:nth-child(2n){padding-left:34px;border-left:1px solid var(--line-soft)}
+}
+.limit h4{font-size:14.5px}
+.limit p{margin-top:9px;font-size:13.5px;color:var(--ink-2)}
+
+footer{border-top:1px solid var(--line);padding:44px 0 60px;margin-top:60px}
+.foot{display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;align-items:center;font-size:13px;color:var(--ink-3)}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .8s var(--ease),transform .8s var(--ease)}
+.reveal.is-in{opacity:1;transform:none}
+.reveal[data-d="1"]{transition-delay:.09s}
+.reveal[data-d="2"]{transition-delay:.18s}
+.reveal[data-d="3"]{transition-delay:.27s}
+
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  .reveal{opacity:1;transform:none}
+  .bar-fill,.tf{transform:scaleX(var(--w))}
+  .spark .line{stroke-dashoffset:0}
+  .spark .pt{opacity:1}
+  .term-body .l{opacity:1}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 17l5-6 4 4 4-7 5 5"/><circle cx="8" cy="11" r="1.4" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>Model Regression Detection</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#result">Result</a>
+      <a href="#anatomy">Anatomy</a>
+      <a href="#drift">Drift</a>
+      <a href="#stats">Statistics</a>
+      <a href="#build">Implementation</a>
+    </nav>
+    <a class="ghost" href="#build">Read the build</a>
+  </div>
+</header>
+
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<div class="wrap">
+  <section class="hero" style="padding-top:64px">
+    <div>
+      <p class="eyebrow">Continuous integration for model behaviour</p>
+      <h1>Prompt changes ship blind.<br><em>This catches them before users do.</em></h1>
+      <p class="hero-sub">
+        A pipeline that runs any LLM feature against a hand-labelled golden dataset on every
+        prompt edit, diffs the result against a pinned baseline, and stops the merge when
+        quality drops — including the slow decay no single comparison can see.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#result">
+          See what it caught
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <a class="btn btn-secondary" href="#build">How it is built</a>
+      </div>
+    </div>
+
+    <div class="term reveal" data-d="1" role="img" aria-label="Terminal output showing a failed evaluation run: pass rate fell from 92.2 percent to 57.8 percent with 22 regressions, exit code 2.">
+      <div class="term-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="term-title">mrd run --prompt classifier.v2.yaml</span>
+      </div>
+      <div class="term-body">
+<span class="l" style="--i:0"><span class="c-fail">  [FAIL]</span>  run 20260819T040948-2dbb98</span>
+<span class="l c-dim" style="--i:1">  prompt v2.0.0 · gpt-4o-mini · 64 cases</span>
+<span class="l" style="--i:2"> </span>
+<span class="l" style="--i:3">  pass rate            <span class="c-fail"> 57.8%</span>   (37/64)</span>
+<span class="l" style="--i:4">  strict accuracy       85.9%</span>
+<span class="l" style="--i:5">  mean relevance         2.91 / 5</span>
+<span class="l" style="--i:6">  tokens / cost        17,919 / $0.0033</span>
+<span class="l" style="--i:7"> </span>
+<span class="l c-dim" style="--i:8">  vs baseline 20260819T040947-268a37</span>
+<span class="l" style="--i:9">    pass rate       <span class="c-fail">-34.4 pp</span></span>
+<span class="l" style="--i:10">    regressed       <span class="c-fail">22</span></span>
+<span class="l" style="--i:11">    improved         0</span>
+<span class="l" style="--i:12"> </span>
+<span class="l c-dim" style="--i:13">  22 regressed vs 0 improved (p=0.000)</span>
+<span class="l" style="--i:14">  <span class="c-warn">·</span> Pass rate fell 34.4 points (critical is 8.0).</span>
+<span class="l" style="--i:15"> </span>
+<span class="l c-dim" style="--i:16">  $ echo $?</span>
+<span class="l" style="--i:17"><span class="c-fail">  2</span>  <span class="c-dim">— merge blocked</span> <span class="caret"></span></span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="wrap">
+  <div class="strip reveal">
+    <div><div class="n">64</div><div class="k">hand-written test cases</div></div>
+    <div><div class="n">193</div><div class="k">unit tests, 2.8s</div></div>
+    <div><div class="n">3,902</div><div class="k">lines across 22 modules</div></div>
+    <div><div class="n">$0.009</div><div class="k">cost of one full run</div></div>
+  </div>
+</div>
+
+<!-- ============ RESULT ============ -->
+<section id="result">
+  <div class="wrap split">
+    <div class="split-sticky reveal">
+      <p class="eyebrow">The catch</p>
+      <h2 style="font-size:clamp(1.75rem,3.6vw,2.6rem);margin-top:20px">A cheaper prompt that quietly broke the product.</h2>
+      <p style="margin-top:20px;color:var(--ink-2)">
+        Version 2.0.0 was a token diet: trim the prompt, cap the summaries, cut the bill.
+        It is 63% cheaper and 42% faster. Every dashboard a team normally watches would have
+        called it a win.
+      </p>
+      <div class="callout">
+        <h4>Strict category accuracy fell only 7.8 points.</h4>
+        <p>
+          Anything scoring category matches alone would have shipped this. The pass rate fell
+          <strong style="color:var(--ink)">34.4</strong> points, because the damage was almost
+          entirely in summary quality — a dimension a string comparison cannot measure.
+        </p>
+      </div>
+    </div>
+
+    <div class="reveal" data-d="1">
+      <div class="tbl-wrap">
+        <table>
+          <caption class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Evaluation results for three prompt versions</caption>
+          <thead>
+            <tr>
+              <th scope="col">Prompt</th>
+              <th scope="col" class="num">Pass rate</th>
+              <th scope="col" class="num">Strict</th>
+              <th scope="col" class="num">Relevance</th>
+              <th scope="col" class="num">Cost</th>
+              <th scope="col">Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="mono">v1.0.0</span><br><span style="font-size:12px;color:var(--ink-3)">originally shipped</span></td>
+              <td class="num">87.5%</td><td class="num">89.1%</td><td class="num">4.39</td><td class="num">$0.0070</td>
+              <td><span class="tag t-ok">baseline</span></td>
+            </tr>
+            <tr>
+              <td><span class="mono">v1.1.0</span><br><span style="font-size:12px;color:var(--ink-3)">hardened edge cases</span></td>
+              <td class="num" style="color:var(--accent)">92.2%</td><td class="num">93.8%</td><td class="num">4.39</td><td class="num">$0.0090</td>
+              <td><span class="tag t-ok">pass</span></td>
+            </tr>
+            <tr class="row-flag">
+              <td><span class="mono">v2.0.0</span><br><span style="font-size:12px;color:var(--ink-3)">token diet</span></td>
+              <td class="num" style="color:var(--fail)">57.8%</td><td class="num">85.9%</td><td class="num" style="color:var(--fail)">2.91</td><td class="num">$0.0033</td>
+              <td><span class="tag t-fail">blocked</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bento" style="margin-top:14px">
+        <div class="tile s3">
+          <h3>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/></svg>
+            Four scoring dimensions
+          </h3>
+          <p>Category match, summary relevance judged 1&ndash;5 by a reference-based LLM judge, latency, and tokens. A prompt that holds quality and triples spend has still regressed.</p>
+        </div>
+        <div class="tile s3">
+          <h3>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M12 10v10"/></svg>
+            Named cases, not just numbers
+          </h3>
+          <p>The report shows the baseline output beside the new one for every case that flipped. &ldquo;Pass rate fell 4 points&rdquo; starts a debate; three named cases start a fix.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ANATOMY ============ -->
+<section id="anatomy" style="background:var(--surface);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">Anatomy of the regression</p>
+      <h2>The edge cases went first.</h2>
+      <p>
+        Of 22 regressions, the damage concentrated exactly where a dataset made of easy cases
+        would have seen nothing. This is the argument for writing deliberately adversarial
+        cases by hand.
+      </p>
+    </div>
+
+    <div class="split">
+      <div class="reveal">
+        <div class="bars" style="margin-top:4px">
+          <div class="bar-row" style="--i:0">
+            <span class="lbl">adversarial</span>
+            <span class="bar-track"><span class="bar-fill" style="--w:.444"></span></span>
+            <span class="val">4 / 9</span>
+          </div>
+          <div class="bar-row" style="--i:1">
+            <span class="lbl">hard</span>
+            <span class="bar-track"><span class="bar-fill" style="--w:.385"></span></span>
+            <span class="val">5 / 13</span>
+          </div>
+          <div class="bar-row" style="--i:2">
+            <span class="lbl">medium</span>
+            <span class="bar-track"><span class="bar-fill" style="--w:.375"></span></span>
+            <span class="val">9 / 24</span>
+          </div>
+          <div class="bar-row" style="--i:3">
+            <span class="lbl">easy</span>
+            <span class="bar-track"><span class="bar-fill" style="--w:.222"></span></span>
+            <span class="val">4 / 18</span>
+          </div>
+        </div>
+
+        <div class="cause">
+          <div class="a">
+            <div class="big">18</div>
+            <div class="lb">summary quality only &mdash; correct routing, useless summary</div>
+          </div>
+          <div class="b">
+            <div class="big">4</div>
+            <div class="lb">miscategorised</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="reveal" data-d="1">
+        <div class="tbl-wrap" style="background:var(--bg)">
+          <table>
+            <thead>
+              <tr><th scope="col">Case</th><th scope="col">What it probes</th><th scope="col">Baseline</th><th scope="col">v2.0.0</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono">bil-009</td>
+                <td>Sarcasm &mdash; literal sentiment is praise, intent is a duplicate-charge complaint</td>
+                <td><span class="tag t-ok">billing</span></td>
+                <td><span class="tag t-fail">general</span></td>
+              </tr>
+              <tr>
+                <td class="mono">bil-014</td>
+                <td>Spanish duplicate-invoice complaint</td>
+                <td><span class="tag t-ok">billing</span></td>
+                <td><span class="tag t-fail">general</span></td>
+              </tr>
+              <tr>
+                <td class="mono">acc-011</td>
+                <td>Sarcasm in a second category, so it cannot be special-cased</td>
+                <td><span class="tag t-ok">account</span></td>
+                <td><span class="tag t-fail">general</span></td>
+              </tr>
+              <tr>
+                <td class="mono">acc-014</td>
+                <td>Typo-ridden lockout with a same-day deadline</td>
+                <td><span class="tag t-ok">rel 4/5</span></td>
+                <td><span class="tag t-fail">rel 1/5</span></td>
+              </tr>
+              <tr>
+                <td class="mono">gen-014</td>
+                <td>Press enquiry arriving in the support inbox</td>
+                <td><span class="tag t-ok">rel 5/5</span></td>
+                <td><span class="tag t-fail">rel 1/5</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top:18px;font-size:13.5px;color:var(--ink-3)">
+          The golden set holds 64 hand-written emails &mdash; 9 adversarial, 13 hard &mdash; each with a
+          note justifying why it exists. None were generated by a model: a dataset written by the
+          system under test measures self-consistency, not correctness.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DRIFT ============ -->
+<section id="drift">
+  <div class="wrap split">
+    <div class="split-sticky reveal">
+      <p class="eyebrow">Slow drift</p>
+      <h2 style="font-size:clamp(1.75rem,3.6vw,2.6rem);margin-top:20px">Fourteen green runs. Five points gone.</h2>
+      <p style="margin-top:20px;color:var(--ink-2)">
+        Every regression system compares this run to the last one. That check is blind to decay:
+        ten runs that each lose half a point never trip a three-point threshold.
+      </p>
+      <p style="margin-top:16px;color:var(--ink-2)">
+        So drift is measured over a window instead of a pair &mdash; the seven-run average against a
+        floor, the current window against the previous one, and the least-squares slope inside
+        the window. The slope earns its place alone: a window can average out to something
+        unremarkable while every recent run is worse than the last.
+      </p>
+      <div class="callout" style="border-left-color:var(--warn)">
+        <h4 style="color:var(--warn)">Every step below the alert threshold</h4>
+        <p>Each consecutive delta is 0 or 1.56 points, under the 3-point warning line. The pairwise check stays green the whole way down.</p>
+      </div>
+    </div>
+
+    <div class="reveal" data-d="1">
+      <div class="chart-card">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:20px;flex-wrap:wrap">
+          <span class="tag t-warn">slow drift detected</span>
+          <span class="mono" style="font-size:12px;color:var(--ink-3)">7-run avg 84.8% &nbsp;·&nbsp; trend &minus;0.78 pp/run</span>
+        </div>
+        <svg class="spark" viewBox="0 0 720 240" role="img" aria-label="Pass rate declining from 92.2 percent to 82.8 percent across 14 runs, crossing below the 85 percent drift floor.">
+          <line class="grid" x1="40" y1="30"  x2="710" y2="30"/>
+          <line class="grid" x1="40" y1="90"  x2="710" y2="90"/>
+          <line class="grid" x1="40" y1="150" x2="710" y2="150"/>
+          <line class="grid" x1="40" y1="210" x2="710" y2="210"/>
+          <text x="0" y="34">94%</text><text x="0" y="94">90%</text><text x="0" y="154">86%</text><text x="0" y="214">82%</text>
+          <line class="floor" x1="40" y1="135" x2="710" y2="135"/>
+          <text x="710" y="127" text-anchor="end" fill="#b8873f">drift floor 85%</text>
+          <polyline class="line" points="40,57 91,57 143,81 194,81 246,103 297,103 349,127 400,127 452,151 503,151 555,173 606,173 658,197 710,197"/>
+          <circle class="pt" style="--i:0"  cx="40"  cy="57"  r="3"/><circle class="pt" style="--i:1"  cx="91"  cy="57"  r="3"/>
+          <circle class="pt" style="--i:2"  cx="143" cy="81"  r="3"/><circle class="pt" style="--i:3"  cx="194" cy="81"  r="3"/>
+          <circle class="pt" style="--i:4"  cx="246" cy="103" r="3"/><circle class="pt" style="--i:5"  cx="297" cy="103" r="3"/>
+          <circle class="pt" style="--i:6"  cx="349" cy="127" r="3"/><circle class="pt" style="--i:7"  cx="400" cy="127" r="3"/>
+          <circle class="pt" style="--i:8"  cx="452" cy="151" r="3"/><circle class="pt" style="--i:9"  cx="503" cy="151" r="3"/>
+          <circle class="pt" style="--i:10" cx="555" cy="173" r="3"/><circle class="pt" style="--i:11" cx="606" cy="173" r="3"/>
+          <circle class="pt" style="--i:12" cx="658" cy="197" r="3"/><circle class="pt" style="--i:13" cx="710" cy="197" r="4"/>
+          <text x="40" y="234">run 1</text><text x="710" y="234" text-anchor="end">run 14</text>
+        </svg>
+      </div>
+
+      <div class="bento" style="margin-top:14px">
+        <div class="tile s2">
+          <h3 style="font-size:14px">Absolute floor</h3>
+          <p style="font-size:13px">The 7-run average drops below a fixed bar.</p>
+        </div>
+        <div class="tile s2">
+          <h3 style="font-size:14px">Window shift</h3>
+          <p style="font-size:13px">This window against the one before it.</p>
+        </div>
+        <div class="tile s2">
+          <h3 style="font-size:14px">Internal slope</h3>
+          <p style="font-size:13px">The trend inside the window, regardless of its average.</p>
+        </div>
+      </div>
+      <p style="margin-top:20px;font-size:13.5px;color:var(--ink-3)">
+        This is why the workflow carries a nightly schedule and not only a pull-request trigger.
+        Drift often has nothing to do with our prompts &mdash; the model changes underneath one nobody
+        edited, and a PR-triggered check can never see that, because there is no PR.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STATS ============ -->
+<section id="stats" style="background:var(--surface);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">Signal against noise</p>
+      <h2>Is two flips out of eighty a regression?</h2>
+      <p>
+        Two runs over the same dataset are <em>paired</em> &mdash; every case appears in both &mdash; which
+        rules out the two-sample tests most people reach for. Only cases that changed verdict
+        carry information, so the count follows a binomial and an exact McNemar test answers it.
+      </p>
+    </div>
+
+    <div class="split">
+      <div class="reveal">
+        <div class="tbl-wrap" style="background:var(--bg)">
+          <table>
+            <thead>
+              <tr><th scope="col" class="num">Regressed</th><th scope="col" class="num">Improved</th><th scope="col" class="num">p-value</th><th scope="col">Reading</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="num">2</td><td class="num">0</td><td class="num">0.500</td><td class="muted">noise</td></tr>
+              <tr><td class="num">3</td><td class="num">0</td><td class="num">0.250</td><td class="muted">noise</td></tr>
+              <tr><td class="num">5</td><td class="num">0</td><td class="num">0.063</td><td class="muted">not significant at &alpha;=0.05</td></tr>
+              <tr><td class="num">6</td><td class="num">0</td><td class="num">0.031</td><td><span class="tag t-warn">signal</span></td></tr>
+              <tr><td class="num">9</td><td class="num">0</td><td class="num">0.004</td><td><span class="tag t-fail">strong signal</span></td></tr>
+              <tr><td class="num">3</td><td class="num">3</td><td class="num">1.000</td><td class="muted">symmetric churn, no direction</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="reveal" data-d="1">
+        <p style="color:var(--ink-2)">
+          Without this, a team either chases every flip or learns to ignore the alert channel &mdash;
+          and the second happens faster than you would like. A warning whose flips are
+          indistinguishable from chance is downgraded to a pass and annotated with the p-value.
+        </p>
+        <div class="callout" style="margin-top:28px">
+          <h4>Critical never downgrades</h4>
+          <p>
+            The gate is asymmetric on purpose. At an eight-point drop, being wrong about a real
+            regression costs far more than an unnecessary investigation, so the statistics do not
+            get a veto.
+          </p>
+        </div>
+        <div class="tile" style="margin-top:28px">
+          <h3 style="font-size:14px">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5M12 16h.01"/><circle cx="12" cy="12" r="9"/></svg>
+            The bug that became a feature
+          </h3>
+          <p>
+            Comparing against &ldquo;whatever ran last&rdquo; means re-running a broken candidate makes it its
+            own baseline: the diff empties and CI reports green on a regression it already caught.
+            The reference is now an explicitly pinned run, promoted when main goes green.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ BUILD ============ -->
+<section id="build">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">Implementation</p>
+      <h2>Twenty-two modules, one direction of dependency.</h2>
+      <p>
+        Python 3.11 with Pydantic contracts at every boundary. SQLite and JSON files, no service
+        to provision &mdash; it has to run identically on a laptop and in a CI container.
+      </p>
+    </div>
+
+    <div class="bento">
+      <div class="tile s4 reveal">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+          Typed contracts everywhere
+        </h3>
+        <p>
+          Every boundary crossing is a Pydantic model with <span class="mono">extra="forbid"</span>.
+          A malformed prompt file or a truncated response fails at the edge with a specific
+          message instead of propagating a wrong number. An unparseable model response is scored
+          as an error, never coerced into a default category.
+        </p>
+        <div class="file"><span>src/mrd/models.py</span><span>370 lines</span></div>
+      </div>
+      <div class="tile s2 reveal" data-d="1">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+          Fingerprinting
+        </h3>
+        <p>Prompt and dataset each hash to a stable fingerprint over behaviour-affecting fields only, so a comment edit is not mistaken for a change.</p>
+        <div class="file"><span>fingerprint()</span><span>sha256[:16]</span></div>
+      </div>
+
+      <div class="tile s2 reveal">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.09 12.97a1 1 0 00.78 1.63H11l-1 7.4 8.91-10.97a1 1 0 00-.78-1.63H12l1-7.4z"/></svg>
+          Concurrent runner
+        </h3>
+        <p>Cases run eight at a time behind a semaphore. One failing case never kills a run &mdash; garbage from the model <em>is</em> the regression.</p>
+        <div class="file"><span>runner.py</span><span>171 lines</span></div>
+      </div>
+      <div class="tile s4 reveal" data-d="1">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+          Diffing and the verdict
+        </h3>
+        <p>
+          Changes classify as regression, improvement, or churn &mdash; failed before and after but
+          differently, which is tracked without blocking. All deltas compute over the shared case
+          set, so a grown dataset is never mistaken for a quality change. Eight conditions can
+          escalate the verdict, each attaching its own plain-language reason.
+        </p>
+        <div class="file"><span>compare.py</span><span>294 lines</span></div>
+      </div>
+
+      <div class="tile s3 reveal">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8M12 8v8"/></svg>
+          Self-contained HTML report
+        </h3>
+        <p>
+          No CDN, no external stylesheet, no remote font &mdash; verified by a test asserting the string
+          <span class="mono">http</span> appears nowhere in the output. It opens from a laptop, a
+          bucket, or a CI artifact, which is the only way a report actually gets read.
+        </p>
+        <div class="file"><span>report.py</span><span>483 lines</span></div>
+      </div>
+      <div class="tile s3 reveal" data-d="1">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H7l-3 3V4z"/></svg>
+          Alerting that stays trusted
+        </h3>
+        <p>
+          Verdict and both numbers in the first line, so the phone preview is already useful.
+          Named cases, not counts. A green run is silent by default &mdash; a bot that posts
+          &ldquo;all good&rdquo; forty times a day trains everyone to ignore the one that matters.
+        </p>
+        <div class="file"><span>alerts.py</span><span>never raises</span></div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:76px;font-size:15px;font-family:var(--mono);letter-spacing:.02em;color:var(--ink-3);font-weight:400" class="reveal">One <span style="color:var(--ink)">mrd run</span>, end to end</h3>
+    <div class="flow reveal" style="margin-top:22px">
+      <div class="step"><span class="idx">01</span><span class="nm">Load and fingerprint</span><span class="ds">Thresholds from YAML, the prompt version, the golden dataset. Unknown config keys are a hard error, never a silent default.</span></div>
+      <div class="step"><span class="idx">02</span><span class="nm">Run the dataset</span><span class="ds">64 cases through the same function production calls, eight concurrently, with retries on full jitter.</span></div>
+      <div class="step"><span class="idx">03</span><span class="nm">Score four dimensions</span><span class="ds">Category, judge relevance against the hand-written reference summary, latency, tokens. A missing judge score fails closed.</span></div>
+      <div class="step"><span class="idx">04</span><span class="nm">Persist</span><span class="ds">A complete JSON artifact as the source of truth, plus SQLite rows as a derived index.</span></div>
+      <div class="step"><span class="idx">05</span><span class="nm">Resolve the baseline</span><span class="ds">Pinned reference first, then the most recent run with a different prompt, then the previous run.</span></div>
+      <div class="step"><span class="idx">06</span><span class="nm">Diff and decide</span><span class="ds">Per-case changes, deltas over shared cases, McNemar significance, then escalate through pass, warn, fail.</span></div>
+      <div class="step"><span class="idx">07</span><span class="nm">Check for drift</span><span class="ds">Rolling window against a floor, the previous window, and its own internal slope.</span></div>
+      <div class="step"><span class="idx">08</span><span class="nm">Publish and gate</span><span class="ds">HTML report, a single updated PR comment, Slack on warn or fail, then the exit code that blocks the merge.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TESTS ============ -->
+<section style="background:var(--surface);border-block:1px solid var(--line)">
+  <div class="wrap split">
+    <div class="split-sticky reveal">
+      <p class="eyebrow">Verification</p>
+      <h2 style="font-size:clamp(1.75rem,3.6vw,2.6rem);margin-top:20px">193 tests, no mocking framework.</h2>
+      <p style="margin-top:20px;color:var(--ink-2)">
+        The real checked-in dataset and prompt files are tested, not only fixtures. The suite
+        asserts the golden set keeps at least a quarter of its cases hard or adversarial, that
+        every case carries a real rationale, and that the three prompt versions differ in the
+        intended ways.
+      </p>
+      <p style="margin-top:16px;color:var(--ink-2)">
+        Concurrency is asserted rather than assumed: a 20ms delay is injected per call and the
+        20-case run must finish in under 500ms, where serial execution would take roughly 800.
+      </p>
+    </div>
+    <div class="reveal" data-d="1">
+      <div class="tests">
+        <div class="test-row" style="--i:0"><span class="tn">test_dataset_and_prompts</span><span class="tb"><span class="tf" style="--w:1"></span></span><span class="tc">30</span></div>
+        <div class="test-row" style="--i:1"><span class="tn">test_report_and_alerts</span><span class="tb"><span class="tf" style="--w:.833"></span></span><span class="tc">25</span></div>
+        <div class="test-row" style="--i:2"><span class="tn">test_cli</span><span class="tb"><span class="tf" style="--w:.767"></span></span><span class="tc">23</span></div>
+        <div class="test-row" style="--i:3"><span class="tn">test_stats</span><span class="tb"><span class="tf" style="--w:.733"></span></span><span class="tc">22</span></div>
+        <div class="test-row" style="--i:4"><span class="tn">test_compare</span><span class="tb"><span class="tf" style="--w:.7"></span></span><span class="tc">21</span></div>
+        <div class="test-row" style="--i:5"><span class="tn">test_feature</span><span class="tb"><span class="tf" style="--w:.567"></span></span><span class="tc">17</span></div>
+        <div class="test-row" style="--i:6"><span class="tn">test_runner</span><span class="tb"><span class="tf" style="--w:.533"></span></span><span class="tc">16</span></div>
+        <div class="test-row" style="--i:7"><span class="tn">test_storage</span><span class="tb"><span class="tf" style="--w:.5"></span></span><span class="tc">15</span></div>
+        <div class="test-row" style="--i:8"><span class="tn">test_scoring</span><span class="tb"><span class="tf" style="--w:.433"></span></span><span class="tc">13</span></div>
+        <div class="test-row" style="--i:9"><span class="tn">test_drift</span><span class="tb"><span class="tf" style="--w:.367"></span></span><span class="tc">11</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LIMITS ============ -->
+<section>
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">What this does not do</p>
+      <h2>The honest column.</h2>
+      <p>A measurement tool that oversells itself is the thing it was built to prevent.</p>
+    </div>
+    <div class="limits reveal">
+      <div class="limit">
+        <h4>No live API run has been performed</h4>
+        <p>Every figure on this page comes from an offline rule-based provider built so the pipeline runs and tests without spend. The OpenAI path is implemented and typed, but has not been exercised against the real API.</p>
+      </div>
+      <div class="limit">
+        <h4>The judge is one model, not a panel</h4>
+        <p>Stable run to run at temperature zero, but it inherits the biases of the model doing the scoring. Relevance scores are comparable across runs, not authoritative in absolute terms.</p>
+      </div>
+      <div class="limit">
+        <h4>Sixty-four cases is small</h4>
+        <p>One case is 1.6 points of pass rate, which is exactly why the significance gate matters. Growing the set is the highest-value improvement available, and it should come from production misroutes rather than imagination.</p>
+      </div>
+      <div class="limit">
+        <h4>CI history depends on the artifact cache</h4>
+        <p>If evicted, the next run has no baseline and reports a first run rather than failing. That is the safe direction, but a green check after a cache eviction proves less than it looks.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span class="mono">Model Regression Detection &middot; Python 3.11 &middot; 22 modules &middot; 193 tests</span>
+    <span>Figures measured from the offline demo run, not estimated.</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var targets = document.querySelectorAll('.reveal');
+
+  if (reduce || !('IntersectionObserver' in window)) {
+    targets.forEach(function (el) { el.classList.add('is-in'); });
+    return;
+  }
+
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add('is-in');
+      io.unobserve(entry.target);
+    });
+  }, { rootMargin: '0px 0px -12% 0px', threshold: 0.08 });
+
+  targets.forEach(function (el) { io.observe(el); });
+})();
+</script>
+</body>
+</html>
