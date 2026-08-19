@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.local
+
+# Generated run data and reports. The dataset and prompts are the inputs and
+# are tracked; run output is not.
+data/runs/
+data/runs.db
+out/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage

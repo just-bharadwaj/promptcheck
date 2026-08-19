@@ -1,0 +1,62 @@
+# Eval policy. Changing a number here changes what blocks a merge, so it goes
+# through code review like any other production config.
+#
+# Anything here can be overridden per-run from the CLI (`mrd run --help`) or in
+# CI via environment-specific config files.
+
+thresholds:
+  # --- Pass criteria for one case ---------------------------------------
+  # A case passes when the category is acceptable AND the judge rates the
+  # summary at least this high (1-5). 3 = "captures the request, a human
+  # skimming the queue would not be misled".
+  min_summary_relevance: 3
+
+  # --- Run-over-run alerting (percentage points of pass rate) -----------
+  # 3pt: warn. On an 80-case set that is ~2 cases — worth a look, not worth
+  # blocking a merge on its own.
+  warn_pass_rate_drop: 3.0
+  # 8pt: critical. Blocks the merge.
+  critical_pass_rate_drop: 8.0
+
+  # Hard floor regardless of the delta. Set above 0 once a stable baseline
+  # exists; 0 disables it.
+  min_absolute_pass_rate: 0.0
+
+  # --- Statistical gate --------------------------------------------------
+  significance_alpha: 0.05
+  # A WARN whose flips are indistinguishable from noise (exact McNemar
+  # p > alpha) is downgraded to PASS and annotated. CRITICAL never downgrades.
+  require_significance_for_warn: true
+
+  # --- Cost and latency are regressions too ------------------------------
+  max_p95_latency_increase_ms: 2000.0
+  max_cost_increase_pct: 50.0
+
+  # --- Slow drift (Phase 4) ---------------------------------------------
+  # Per-run diffing is blind to a 0.5pt decline repeated ten times. The
+  # rolling window catches what the pairwise check cannot.
+  drift_window: 7
+  drift_window_drop: 2.0
+  drift_floor_pass_rate: 85.0
+
+# USD per 1M tokens. Verify against current provider pricing before trusting
+# the cost column in the report.
+pricing:
+  gpt-4o:
+    input_per_1m: 2.50
+    output_per_1m: 10.00
+  gpt-4o-mini:
+    input_per_1m: 0.15
+    output_per_1m: 0.60
+
+runtime:
+  # Concurrent in-flight requests. Raise to shorten wall-clock, lower if the
+  # account's rate limit starts returning 429s.
+  concurrency: 8
+  request_timeout_s: 60.0
+  max_retries: 3
+
+paths:
+  db_path: data/runs.db
+  runs_dir: data/runs
+  reports_dir: out

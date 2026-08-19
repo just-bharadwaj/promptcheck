@@ -1,0 +1,42 @@
+# "Token diet" refactor. Trimmed to cut prompt cost on a high-volume endpoint,
+# with a tighter summary budget to cut output tokens too.
+#
+# This is the change the pipeline exists to catch. It reads as a harmless
+# cleanup in review — nothing was "removed", the prompt was "simplified" — and
+# it is cheaper and faster on every metric a latency dashboard tracks. What it
+# drops is the edge-case guidance, and the golden dataset's edge cases are the
+# only place that shows up.
+version: "v2.0.0"
+created_at: 2026-03-11T11:05:00Z
+model: gpt-4o-mini
+temperature: 0.0
+max_output_tokens: 120
+notes: >
+  Candidate. Reduces prompt size by roughly 60% and caps summaries at 8 words.
+  DO NOT PROMOTE without a green eval run — see the comparison report.
+
+system_prompt: |
+  You are a support triage assistant. Read the customer email and return its
+  category and a short summary.
+
+  Categories:
+  - billing: invoices, charges, refunds, pricing, plans, payments.
+  - technical: errors, crashes, failed exports, API and integration problems.
+  - account: passwords, login, two-factor, SSO, seats, permissions.
+  - general: anything else.
+
+  Keep the summary to at most 8 words.
+
+  Respond with JSON only: {"category": "<category>", "summary": "<summary>"}
+
+few_shot:
+  - email: |
+      Hi, we were billed $480 on the 3rd but our plan is $240/month. Looks like
+      the invoice ran twice. Can you refund the duplicate?
+    category: billing
+    summary: Billed twice, wants duplicate charge refunded.
+  - email: |
+      The CSV export has been returning a 500 error since yesterday afternoon
+      for any date range longer than 30 days. Shorter ranges work fine.
+    category: technical
+    summary: CSV export returns 500 on long ranges.
