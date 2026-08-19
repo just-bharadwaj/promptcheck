@@ -143,7 +143,7 @@ async function openRunPanel() {
 }
 
 function trackJob(jobId, container, startButton) {
-  const bar = el('i', { style: 'width:0%' });
+  const bar = el('i', { style: 'transform:scaleX(0)' });
   const label = el('p', { class: 'help', text: 'starting…' });
   const log = el('pre', { class: 'log', text: '' });
   const cancel = el('button', { class: 'btn btn-sm btn-danger' }, 'Cancel');
@@ -167,7 +167,7 @@ function trackJob(jobId, container, startButton) {
       mount(container, errorState(error));
       return;
     }
-    bar.style.width = `${job.percent}%`;
+    bar.style.transform = `scaleX(${job.percent / 100})`;
     label.textContent = `${job.state} · ${job.completed}/${job.total} cases`;
     log.textContent = job.log.join('\n');
     log.scrollTop = log.scrollHeight;

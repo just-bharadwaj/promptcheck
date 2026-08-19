@@ -251,7 +251,15 @@ tbody tr[data-href]:hover{background:var(--surface-2)}
 
 /* ---------- job progress ---------- */
 .progress{height:5px;background:var(--surface-3);border-radius:99px;overflow:hidden;margin:12px 0}
-.progress i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s var(--ease)}
+/* scaleX rather than width: animating a layout property relayouts the drawer on
+   every tick. No transition on purpose — the bar is created inside a drawer that
+   is still display:none, so the transition is registered with no start time and
+   pins the bar at zero for the whole run. It updates every ~600ms anyway, which
+   reads as progress without a tween. */
+.progress i{
+  display:block;height:100%;width:100%;background:var(--accent);border-radius:99px;
+  transform:scaleX(0);transform-origin:left;
+}
 .log{
   font-family:var(--mono);font-size:11px;line-height:1.75;background:var(--bg);
   border:1px solid var(--line);border-radius:8px;padding:11px 13px;max-height:230px;overflow-y:auto;
