@@ -173,6 +173,33 @@ mrd compare <baseline> <candidate>
 mrd report <run_id> --output out/investigation.html
 ```
 
+### The dashboard
+
+```bash
+pip install -e ".[dashboard]"
+mrd serve
+```
+
+A local console at `http://127.0.0.1:8000` over the same store the CLI uses —
+browse and diff runs, manage the golden dataset, trigger an evaluation and
+watch it progress, pin a baseline, and inspect drift. `/api/docs` has the
+generated OpenAPI reference.
+
+It **binds to localhost by default and has no authentication.** It exposes
+endpoints that rewrite the golden dataset and can spend money on model calls,
+so put an auth layer in front of it before making it reachable from anywhere
+else. Passing `--host 0.0.0.0` prints a warning for the same reason.
+
+Two behaviours worth knowing:
+
+- **Editing a case bumps the dataset version.** The fingerprint changes, and
+  runs are only ever compared within one fingerprint, so every pinned baseline
+  stops applying. The UI says so before you save and again after. Re-run and
+  re-pin before trusting the next verdict.
+- **Writes are optimistically locked.** The browser sends the fingerprint it
+  loaded with; if the file changed underneath it, the save is rejected with a
+  409 rather than silently clobbering someone else's edit.
+
 `mrd history` is the one to reach for first. A case that has flipped five
 times in twenty runs is not a regression, it is a flaky case, and it should
 either be fixed, given an `acceptable_categories` entry, or removed.
@@ -351,7 +378,12 @@ src/mrd/
   alerts.py              Slack payloads
   summary.py             console and PR-comment renderings
   cli.py                 the `mrd` command
-tests/                   193 tests
+  dashboard/             local web console (FastAPI + vanilla ES modules)
+    app.py               routes and request models
+    service.py           read/write operations over the same store the CLI uses
+    jobs.py              background evaluation runner
+    static/              the UI — no build step
+tests/                   233 tests
 scripts/                 demo history seeding
 ```
 

@@ -261,6 +261,37 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Run the local dashboard."""
+    try:
+        import uvicorn
+    except ImportError:
+        print(
+            "error: the dashboard needs its extra dependencies.\n"
+            '       pip install -e ".[dashboard]"',
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+
+    from .dashboard import create_app
+
+    settings = load_settings(args.config)
+    app = create_app(settings, Path(args.dataset) if args.dataset else None)
+
+    if args.host not in ("127.0.0.1", "localhost"):
+        print(
+            f"warning: binding to {args.host}. This exposes endpoints that edit the "
+            "golden dataset and can spend money on model calls — put an auth layer "
+            "in front of it before leaving it reachable.",
+            file=sys.stderr,
+        )
+
+    print(f"dashboard: http://{args.host}:{args.port}")
+    print(f"API docs:  http://{args.host}:{args.port}/api/docs")
+    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
+    return EXIT_OK
+
+
 def cmd_baseline(args: argparse.Namespace) -> int:
     """Pin the known-good run that PR checks are measured against."""
     settings = load_settings(args.config)
@@ -424,6 +455,14 @@ def _build_parser() -> argparse.ArgumentParser:
     validate_cmd.add_argument("--dataset")
     validate_cmd.add_argument("--strict", action="store_true", help="warnings are failures")
     validate_cmd.set_defaults(handler=cmd_validate)
+
+    serve = sub.add_parser("serve", help="run the local dashboard")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--dataset")
+    serve.add_argument("--log-level", default="warning",
+                       choices=["critical", "error", "warning", "info", "debug"])
+    serve.set_defaults(handler=cmd_serve)
 
     baseline = sub.add_parser(
         "baseline", help="show, pin, or clear the known-good reference run"
