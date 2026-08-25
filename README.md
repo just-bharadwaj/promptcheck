@@ -2,8 +2,6 @@
 
 **Model regression detection for LLM prompts.**
 
-**Live report demo:** https://just-bharadwaj.github.io/driftwatch/
-
 This repo runs our support-email classifier against a hand-labelled golden
 dataset on every change to a prompt, diffs the result against the last known
 good run, and blocks the merge if quality dropped. It also watches for slow
@@ -13,6 +11,47 @@ it is fifteen small prompt edits that each looked fine.
 You will interact with it in three ways: reading a PR comment when your prompt
 change is evaluated, adding cases to the golden dataset when you find a
 misroute in production, and occasionally arguing about a threshold.
+
+## Live
+
+| | |
+| --- | --- |
+| **Overview site** | https://just-bharadwaj.github.io/driftwatch/ |
+| **Regression console** (read-only) | https://just-bharadwaj.github.io/driftwatch/dashboard/ |
+| **Evaluation reports** | https://just-bharadwaj.github.io/driftwatch/reports/ |
+| **API reference** | https://just-bharadwaj.github.io/driftwatch/api/ |
+
+The published site is generated, never committed: every push to `main` reruns
+the three evaluations against the golden dataset and rebuilds the reports, the
+API snapshot and the console from the result. It cannot drift away from the
+code that produced it.
+
+GitHub Pages serves files, not processes, so the hosted console is **read-only**
+— it reads JSON snapshots dumped from the real API, and every write is refused
+with a 405 rather than silently doing nothing. Run `mrd serve` locally for the
+working version.
+
+### Screenshots
+
+The console, showing a blocked run with the case-by-case diff:
+
+![Run detail with regressions](docs/screenshots/dashboard-run-diff.png)
+
+Overview — verdict, scorecard against the pinned baseline, recent runs, drift:
+
+![Console overview](docs/screenshots/dashboard-overview.png)
+
+The golden dataset manager, with the warning that editing moves the eval bar:
+
+![Golden dataset](docs/screenshots/dashboard-dataset.png)
+
+Drift over a rolling window, where no single run crossed the per-run threshold:
+
+![Drift](docs/screenshots/dashboard-drift.png)
+
+The generated HTML report for the run CI blocks:
+
+![Evaluation report](docs/screenshots/report-fail.png)
 
 ---
 

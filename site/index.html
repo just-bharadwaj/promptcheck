@@ -322,8 +322,9 @@ footer{border-top:1px solid var(--line);padding:44px 0 60px;margin-top:60px}
       <a href="#drift">Drift</a>
       <a href="#stats">Statistics</a>
       <a href="#build">Implementation</a>
+      <a href="#explore">Explore</a>
     </nav>
-    <a class="ghost" href="#build">Read the build</a>
+    <a class="ghost" href="dashboard/">Open the console</a>
   </div>
 </header>
 
@@ -821,6 +822,61 @@ footer{border-top:1px solid var(--line);padding:44px 0 60px;margin-top:60px}
         <div class="test-row" style="--i:8"><span class="tn">test_scoring</span><span class="tb"><span class="tf" style="--w:.433"></span></span><span class="tc">13</span></div>
         <div class="test-row" style="--i:9"><span class="tn">test_drift</span><span class="tb"><span class="tf" style="--w:.367"></span></span><span class="tc">11</span></div>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ EXPLORE ============ -->
+<section id="explore" style="background:var(--surface);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <p class="eyebrow">Explore it yourself</p>
+      <h2>Everything this build produced.</h2>
+      <p>
+        Generated on every push from the golden dataset — the reports, the API schema, and a
+        frozen copy of the operator console. Nothing here is a mockup.
+      </p>
+    </div>
+    <div class="bento">
+      <a class="tile s3 reveal" href="dashboard/" style="display:block">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          Regression console
+        </h3>
+        <p>
+          The operator dashboard: browse runs, read case-by-case diffs, inspect all 64 golden
+          cases, and watch the drift window. Read-only here &mdash; there is no backend behind
+          a static host, so running evaluations and editing the dataset need a local server.
+        </p>
+        <div class="file"><span>dashboard/</span><span>read-only demo</span></div>
+      </a>
+      <a class="tile s3 reveal" data-d="1" href="reports/" style="display:block">
+        <h3>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v5h5"/><path d="M19 8v12a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1h8z"/></svg>
+          Evaluation reports
+        </h3>
+        <p>
+          One self-contained HTML report per prompt version, including the v2.0.0 run that gets
+          blocked. Verdict, scorecard, every changed case with old output beside new, and the
+          trend chart.
+        </p>
+        <div class="file"><span>reports/</span><span>3 runs</span></div>
+      </a>
+      <a class="tile s2 reveal" href="api/" style="display:block">
+        <h3>API reference</h3>
+        <p>The OpenAPI schema for the local <span class="mono">mrd serve</span> backend.</p>
+        <div class="file"><span>api/</span><span>OpenAPI 3.1</span></div>
+      </a>
+      <a class="tile s2 reveal" data-d="1" href="https://github.com/just-bharadwaj/driftwatch" style="display:block">
+        <h3>Source</h3>
+        <p>22 modules, 233 tests, the golden dataset, and the CI workflow that gates merges.</p>
+        <div class="file"><span>github.com</span><span>just-bharadwaj/driftwatch</span></div>
+      </a>
+      <a class="tile s2 reveal" data-d="2" href="https://github.com/just-bharadwaj/driftwatch/blob/main/docs/IMPLEMENTATION.md" style="display:block">
+        <h3>Implementation notes</h3>
+        <p>Module-by-module account of how it is built, with the measured figures.</p>
+        <div class="file"><span>docs/</span><span>14 sections</span></div>
+      </a>
     </div>
   </div>
 </section>

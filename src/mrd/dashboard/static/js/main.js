@@ -1,6 +1,6 @@
 // Router, chrome, and the evaluation-run panel.
 
-import { api, ApiError } from './api.js';
+import { api, ApiError, isStatic } from './api.js';
 import { closeDrawer, el, errorState, mount, openDrawer, toast, when } from './ui.js';
 import { overviewView } from './views/overview.js';
 import { runsView } from './views/runs.js';
@@ -188,9 +188,33 @@ function trackJob(jobId, container, startButton) {
   }, 600);
 }
 
+
+// -- static demo mode -------------------------------------------------------
+
+function applyStaticMode() {
+  if (!isStatic()) return;
+  const runButton = document.getElementById('run-eval');
+  runButton.replaceWith(el('a', {
+    class: 'btn', href: 'https://github.com/just-bharadwaj/driftwatch',
+    target: '_blank', rel: 'noopener',
+  }, 'View source'));
+
+  document.querySelector('.body').insertBefore(
+    el('div', { class: 'static-banner' },
+      el('strong', {}, 'Read-only demo. '),
+      'A frozen snapshot of a real evaluation run, served as static files — there is no '
+      + 'backend here, so running evaluations and editing the dataset are disabled. '
+      + 'Clone the repo and run ',
+      el('code', {}, 'mrd serve'),
+      ' for the working console.'),
+    document.getElementById('main'),
+  );
+}
+
 // -- wiring -----------------------------------------------------------------
 
-document.getElementById('run-eval').addEventListener('click', openRunPanel);
+applyStaticMode();
+if (!isStatic()) document.getElementById('run-eval').addEventListener('click', openRunPanel);
 document.getElementById('drawer-close').addEventListener('click', closeDrawer);
 document.getElementById('backdrop').addEventListener('click', closeDrawer);
 document.getElementById('menu-toggle').addEventListener('click', (event) => {

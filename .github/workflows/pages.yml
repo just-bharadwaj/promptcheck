@@ -1,4 +1,8 @@
-name: Deploy report to GitHub Pages
+name: Deploy to GitHub Pages
+
+# The published site is generated, not committed: every push rebuilds the
+# reports, the API snapshot and the console from the golden dataset, so the
+# demo can never drift away from the code that produced it.
 
 on:
   push:
@@ -15,18 +19,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dashboard]"
+      - name: Build the site
+        run: python scripts/build_pages.py --out build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      # Publishes the pre-rendered HTML report in site/ as a static demo.
-      # It is a sample run, not live production data.
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

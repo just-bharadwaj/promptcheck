@@ -10,8 +10,34 @@ export class ApiError extends Error {
   }
 }
 
+// When published to GitHub Pages there is no backend, so the console reads
+// pre-generated JSON snapshots instead. Same UI, same rendering code, frozen
+// data — and every write is refused rather than silently doing nothing.
+const STATIC = document.documentElement.dataset.mode === 'static';
+
+const READ_ONLY = 'Read-only demo. This copy is a static snapshot on GitHub Pages '
+  + 'with no backend attached. Clone the repo and run `mrd serve` for the full console.';
+
+function staticPath(path) {
+  const p = path.split('?')[0].replace(/^\/api\/?/, '');
+  const comparison = p.match(/^runs\/(.+)\/comparison$/);
+  if (comparison) return `api/runs/${comparison[1]}.comparison.json`;
+  const history = p.match(/^cases\/(.+)\/history$/);
+  if (history) return `api/cases/${history[1]}.json`;
+  const run = p.match(/^runs\/(.+)$/);
+  if (run) return `api/runs/${run[1]}.json`;
+  return `api/${p}.json`;
+}
+
+export const isStatic = () => STATIC;
+
 async function request(path, options = {}) {
   let response;
+  if (STATIC) {
+    if ((options.method || 'GET').toUpperCase() !== 'GET') throw new ApiError(405, READ_ONLY);
+    path = staticPath(path);
+    options = {};
+  }
   try {
     response = await fetch(path, {
       headers: { 'content-type': 'application/json' },
