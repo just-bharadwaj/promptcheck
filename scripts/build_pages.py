@@ -160,21 +160,54 @@ def build_report(run, store, dataset, settings, reports_dir: Path):
     return run, comparison, name
 
 
-def dump_api(settings, api_dir: Path) -> None:
-    from fastapi.testclient import TestClient
+async def asgi_get(app, url: str) -> tuple[int, bytes]:
+    """Call the app over raw ASGI.
 
+    Deliberately not starlette's TestClient: that pulls an HTTP client library
+    in as a build dependency for a script that never touches a socket. Going
+    through ASGI directly still exercises the real routing, validation and
+    serialisation, so the snapshots stay byte-identical to what the server
+    would return.
+    """
+    path, _, query = url.partition("?")
+    scope = {
+        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.1"},
+        "http_version": "1.1", "method": "GET", "scheme": "http",
+        "path": path, "raw_path": url.encode(), "query_string": query.encode(),
+        "root_path": "", "headers": [(b"host", b"build")],
+        "client": ("127.0.0.1", 0), "server": ("build", 80),
+    }
+    body, status = bytearray(), 500
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message):
+        nonlocal status
+        if message["type"] == "http.response.start":
+            status = message["status"]
+        elif message["type"] == "http.response.body":
+            body.extend(message.get("body", b""))
+
+    await app(scope, receive, send)
+    return status, bytes(body)
+
+
+def dump_api(settings, api_dir: Path) -> None:
     app = create_app(settings, Path(latest_dataset()))
     api_dir.mkdir(parents=True, exist_ok=True)
     (api_dir / "runs").mkdir(exist_ok=True)
     (api_dir / "cases").mkdir(exist_ok=True)
 
-    with TestClient(app) as client:
-        def grab(url: str, path: Path) -> dict:
-            response = client.get(url)
-            response.raise_for_status()
+    async def run() -> None:
+        async def grab(url: str, path: Path) -> dict:
+            status, raw = await asgi_get(app, url)
+            if status != 200:
+                raise RuntimeError(f"{url} returned {status}: {raw[:200]!r}")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(response.json(), indent=1))
-            return response.json()
+            payload = json.loads(raw)
+            path.write_text(json.dumps(payload, indent=1))
+            return payload
 
         for url, name in [
             ("/api/health", "health"), ("/api/options", "options"),
@@ -182,23 +215,22 @@ def dump_api(settings, api_dir: Path) -> None:
             ("/api/prompts", "prompts"), ("/api/drift", "drift"),
             ("/api/baseline", "baseline"), ("/api/jobs", "jobs"),
         ]:
-            grab(url, api_dir / f"{name}.json")
+            await grab(url, api_dir / f"{name}.json")
 
-        runs = grab("/api/runs?limit=200", api_dir / "runs.json")["runs"]
+        runs = (await grab("/api/runs?limit=200", api_dir / "runs.json"))["runs"]
         for row in runs:
             run_id = row["run_id"]
-            grab(f"/api/runs/{run_id}", api_dir / "runs" / f"{run_id}.json")
-            grab(f"/api/runs/{run_id}/comparison",
-                 api_dir / "runs" / f"{run_id}.comparison.json")
+            await grab(f"/api/runs/{run_id}", api_dir / "runs" / f"{run_id}.json")
+            await grab(f"/api/runs/{run_id}/comparison",
+                       api_dir / "runs" / f"{run_id}.comparison.json")
 
-        dataset = grab("/api/dataset", api_dir / "dataset.json")
+        dataset = await grab("/api/dataset", api_dir / "dataset.json")
         for case in dataset["cases"]:
-            grab(f"/api/cases/{case['id']}/history",
-                 api_dir / "cases" / f"{case['id']}.json")
+            await grab(f"/api/cases/{case['id']}/history",
+                       api_dir / "cases" / f"{case['id']}.json")
 
-        (api_dir.parent.parent / "openapi.json").write_text(
-            json.dumps(app.openapi(), indent=1)
-        )
+    asyncio.run(run())
+    (api_dir.parent.parent / "openapi.json").write_text(json.dumps(app.openapi(), indent=1))
 
 
 def copy_dashboard(dashboard_dir: Path) -> None:
