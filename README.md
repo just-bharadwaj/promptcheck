@@ -1,4 +1,8 @@
-# Model regression detection
+# driftwatch
+
+**Model regression detection for LLM prompts.**
+
+**Live report demo:** https://just-bharadwaj.github.io/driftwatch/
 
 This repo runs our support-email classifier against a hand-labelled golden
 dataset on every change to a prompt, diffs the result against the last known
