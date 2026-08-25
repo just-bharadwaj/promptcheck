@@ -40,7 +40,7 @@ from mrd.scoring import summarise                         # noqa: E402
 from mrd.storage import RunStore                          # noqa: E402
 
 DASHBOARD_STATIC = ROOT / "src" / "mrd" / "dashboard" / "static"
-REPO_URL = "https://github.com/just-bharadwaj/driftwatch"
+REPO_URL = "https://github.com/just-bharadwaj/promptcheck"
 
 
 def main() -> int:
@@ -240,7 +240,7 @@ def copy_dashboard(dashboard_dir: Path) -> None:
     shutil.copytree(DASHBOARD_STATIC / "js", assets / "js", dirs_exist_ok=True)
 
     # The served app uses absolute /assets paths; under a project Pages site the
-    # root is /driftwatch/, so they have to become relative.
+    # root is /promptcheck/, so they have to become relative.
     html = (DASHBOARD_STATIC / "index.html").read_text()
     html = html.replace('<html lang="en">', '<html lang="en" data-mode="static">')
     html = html.replace('href="/assets/', 'href="assets/').replace('src="/assets/', 'src="assets/')
@@ -318,7 +318,7 @@ with old output beside new, and the drift window.</p>
 SWAGGER = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Driftwatch API reference</title>
+<title>promptcheck — API reference</title>
 <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
 <style>body{margin:0;background:#fff}.topbar{display:none}
 #note{font:14px/1.5 system-ui,sans-serif;padding:14px 20px;background:#fdf3e3;

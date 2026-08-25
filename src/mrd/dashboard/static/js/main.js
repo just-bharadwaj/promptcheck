@@ -195,7 +195,7 @@ function applyStaticMode() {
   if (!isStatic()) return;
   const runButton = document.getElementById('run-eval');
   runButton.replaceWith(el('a', {
-    class: 'btn', href: 'https://github.com/just-bharadwaj/driftwatch',
+    class: 'btn', href: 'https://github.com/just-bharadwaj/promptcheck',
     target: '_blank', rel: 'noopener',
   }, 'View source'));
 

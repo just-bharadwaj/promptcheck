@@ -1,6 +1,6 @@
-# driftwatch
+# promptcheck
 
-**Model regression detection for LLM prompts.**
+**Catch LLM prompt regressions before they ship.**
 
 This repo runs our support-email classifier against a hand-labelled golden
 dataset on every change to a prompt, diffs the result against the last known
@@ -16,10 +16,10 @@ misroute in production, and occasionally arguing about a threshold.
 
 | | |
 | --- | --- |
-| **Overview site** | https://just-bharadwaj.github.io/driftwatch/ |
-| **Regression console** (read-only) | https://just-bharadwaj.github.io/driftwatch/dashboard/ |
-| **Evaluation reports** | https://just-bharadwaj.github.io/driftwatch/reports/ |
-| **API reference** | https://just-bharadwaj.github.io/driftwatch/api/ |
+| **Overview site** | https://just-bharadwaj.github.io/promptcheck/ |
+| **Regression console** (read-only) | https://just-bharadwaj.github.io/promptcheck/dashboard/ |
+| **Evaluation reports** | https://just-bharadwaj.github.io/promptcheck/reports/ |
+| **API reference** | https://just-bharadwaj.github.io/promptcheck/api/ |
 
 The published site is generated, never committed: every push to `main` reruns
 the three evaluations against the golden dataset and rebuilds the reports, the

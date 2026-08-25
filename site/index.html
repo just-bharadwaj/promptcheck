@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Model Regression Detection — catching prompt changes before users do</title>
+<title>promptcheck — catch prompt regressions before they ship</title>
 <meta name="description" content="A CI/CD pipeline that tests LLM features against a golden dataset on every prompt change, diffs against a pinned baseline, and blocks the merge when quality drops.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -314,7 +314,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 60px;margin-top:60px}
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 17l5-6 4 4 4-7 5 5"/><circle cx="8" cy="11" r="1.4" fill="currentColor" stroke="none"/>
       </svg>
-      <span>Model Regression Detection</span>
+      <span>promptcheck</span>
     </a>
     <nav class="nav-links" aria-label="Sections">
       <a href="#result">Result</a>
@@ -867,12 +867,12 @@ footer{border-top:1px solid var(--line);padding:44px 0 60px;margin-top:60px}
         <p>The OpenAPI schema for the local <span class="mono">mrd serve</span> backend.</p>
         <div class="file"><span>api/</span><span>OpenAPI 3.1</span></div>
       </a>
-      <a class="tile s2 reveal" data-d="1" href="https://github.com/just-bharadwaj/driftwatch" style="display:block">
+      <a class="tile s2 reveal" data-d="1" href="https://github.com/just-bharadwaj/promptcheck" style="display:block">
         <h3>Source</h3>
         <p>22 modules, 233 tests, the golden dataset, and the CI workflow that gates merges.</p>
-        <div class="file"><span>github.com</span><span>just-bharadwaj/driftwatch</span></div>
+        <div class="file"><span>github.com</span><span>just-bharadwaj/promptcheck</span></div>
       </a>
-      <a class="tile s2 reveal" data-d="2" href="https://github.com/just-bharadwaj/driftwatch/blob/main/docs/IMPLEMENTATION.md" style="display:block">
+      <a class="tile s2 reveal" data-d="2" href="https://github.com/just-bharadwaj/promptcheck/blob/main/docs/IMPLEMENTATION.md" style="display:block">
         <h3>Implementation notes</h3>
         <p>Module-by-module account of how it is built, with the measured figures.</p>
         <div class="file"><span>docs/</span><span>14 sections</span></div>
