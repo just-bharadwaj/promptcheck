@@ -29,5 +29,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Put the repo root on sys.path so `from tests.conftest import make_run` resolves.
+# Without it the suite only passes via `python -m pytest`, which prepends the CWD
+# itself; the bare `pytest` console script CI runs does not, so collection failed
+# there while passing locally.
+pythonpath = ["."]
 asyncio_mode = "auto"
 filterwarnings = ["error::DeprecationWarning:mrd.*"]
